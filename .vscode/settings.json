@@ -1,0 +1,7 @@
+{
+    "files.associations": {
+        "*.embeddedhtml": "html",
+        "cstdlib": "c",
+        "stdlib.h": "c"
+    }
+}
