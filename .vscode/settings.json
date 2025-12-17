@@ -8,5 +8,7 @@
         "ptrace.h": "c",
         "stdbool.h": "c"
     },
-    "cmake.ignoreCMakeListsMissing": true
+    "cmake.ignoreCMakeListsMissing": true,
+    "C_Cpp.default.compileCommands": "/home/damien/Documents/M2/DPA/dpa_damien_maris/builddir/compile_commands.json",
+    "C_Cpp.default.configurationProvider": "mesonbuild.mesonbuild"
 }

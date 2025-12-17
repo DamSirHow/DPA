@@ -2,7 +2,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 
-#define DEFAULT_MAX_ITERATIONS 80000
+#define DEFAULT_MAX_ITERATIONS 4
 
 int main(int argc, char *argv[]) {
   int i = 0;

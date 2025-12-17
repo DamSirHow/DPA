@@ -27,6 +27,10 @@
 #define ERR_LSEEK -14
 #define ERR_READ -15
 #define ERR_WRITE -16
+#define ERR_NOT_IMPLEMENTED -17
+#define ERR_UNDEFINED -18
+#define ERR_TYPE -19
+#define ERR_STATUS_HOOK -20
 
 #define SUCCESS 0
 
@@ -59,24 +63,41 @@ typedef enum {
   DPA_REG_FS,
   DPA_REG_GS
 } reg_id_t;
-typedef enum { STOPPED, RUNNING, TERMINATED } status_t;
+typedef enum { STOPPED, RUNNING, TERMINATED, SYSCALLED } status_t;
+
+typedef struct Syscall {
+  int syscall_ID;
+  bool persistent;
+} Syscall_t;
 typedef struct Process {
   pid_t pid;
   status_t status;
   bool kill_on_exit;
   struct user_regs_struct regs;
+  Syscall_t *syscall;
 } Process;
+
+typedef enum {
+  RET_VALUE,
+  PARAM_OUT_1,
+  PARAM_OUT_2,
+  PARAM_OUT_3,
+  PARAM_OUT_4,
+  PARAM_OUT_5,
+  PARAM_OUT_6,
+  NOTHING
+} hookType;
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-int launch(const char *path_to_software, Process *proc);
+int launch(const char *path_to_software, char *const argv[], Process *proc);
 int attach(const pid_t pid, Process *proc);
-int launch_attach(const char *path_to_software, Process *proc);
+// int launch_attach(const char *path_to_software, Process *proc);
 int resume(Process *proc);
 int detach(Process *proc);
-
+int wait_status(Process *proc);
 int exit_p(Process *proc);
 reg_id_t reg_from_name(const char *name);
 int set_reg(struct user_regs_struct *regs, reg_id_t id, unsigned long value);
@@ -86,14 +107,17 @@ int register_read(Process *proc, const char *reg_name,
                   unsigned long *reg_value);
 int register_write(Process *proc, const char *reg_name, unsigned long new_val);
 
-int memory_write(Process *proc, unsigned long address,
-                 size_t size,void* buffer);
-int memory_read(Process *proc, unsigned long address,
-                size_t size,void* buffer);
+int memory_write(Process *proc, unsigned long address, size_t size,
+                 void *buffer);
+int memory_read(Process *proc, unsigned long address, size_t size,
+                void *buffer);
 void print_registers(Process *proc);
 
 char get_process_state(pid_t pid);
 
+int syscall_catch_start(Process *proc, int syscall_ID, bool persistent);
+int syscall_hook(Process *proc, hookType type, unsigned long new_value);
+int syscall_catch_stop(Process *proc);
 #ifdef __cplusplus
 }
 #endif

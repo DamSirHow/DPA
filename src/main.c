@@ -5,9 +5,11 @@
 #include <string.h>
 #include <sys/types.h>
 
+#define SUCCESS_EXIT 1111
+
 static char doc[] = "DPA";
 
-static char args_doc[] = "";
+static char args_doc[] = "[program] [args...]";
 
 static struct argp_option options[] = {
     {"help", 'h', 0, 0, "Display this help and exit"},
@@ -16,21 +18,28 @@ static struct argp_option options[] = {
 
 struct arguments {
   char *program_path;
-  int pid;
+  pid_t pid;
+  char **remaining_args;
+  int remaining_count;
 };
 
 static error_t parse_opt(int key, char *arg, struct argp_state *state) {
   struct arguments *arguments = state->input;
 
   switch (key) {
+  case ARGP_KEY_ARG:
+    // Collecter les args non-optionnels
+    arguments->remaining_args =
+        realloc(arguments->remaining_args,
+                (arguments->remaining_count + 1) * sizeof(char *));
+    arguments->remaining_args[arguments->remaining_count] = arg;
+    arguments->remaining_count++;
+    break;
   case 'h':
     argp_state_help(state, stdout, ARGP_HELP_STD_HELP);
-    break;
+    exit(0);
   case 'P':
     arguments->pid = atoi(arg);
-    break;
-  case ARGP_KEY_ARG:
-    arguments->program_path = arg;
     break;
   default:
     return ARGP_ERR_UNKNOWN;
@@ -38,13 +47,8 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
   return 0;
 }
 
-static struct argp argp = {.options = options,
-                           .parser = parse_opt,
-                           .args_doc = args_doc,
-                           .doc = doc,
-                           .children = NULL,
-                           .help_filter = NULL,
-                           .argp_domain = NULL};
+static struct argp argp = {
+    .options = options, .parser = parse_opt, .args_doc = args_doc, .doc = doc};
 
 void print_registers(Process *proc) {
   struct user_regs_struct *regs = &proc->regs;
@@ -63,64 +67,24 @@ void print_registers(Process *proc) {
   printf("ES : 0x%llx FS : 0x%llx GS : 0x%llx\n", regs->es, regs->fs, regs->gs);
 }
 
-int print_help(char *arg) {
-  if (arg == NULL) {
-    printf("Available commands:\n");
-    printf("  help              - Show this help message\n");
-    printf("  attach <pid>      - Attach to a process with the given PID\n");
-    printf("  detach [None|<pid>]       - Detach from the process with the "
-           "given PID\n");
-    printf("  cont              - Continue/resume the attached process\n");
-    printf("  register [read <reg>|write <reg> <value>]          - Read or "
-           "write registers\n");
-    printf("  memory [read|write] ... - Read or write to process memory\n");
-    printf("  exit              - Detach from the process and exit\n");
-    printf(
-        "\nUse 'help <command>' for more information on a specific command.\n");
-  } else if (strcmp(arg, "attach") == 0) {
-    printf("attach <pid>\n");
-    printf("  Attach to a process with the given PID.\n");
-    printf("  The process must exist and you must have permission to attach to "
-           "it.\n");
-    printf("  You may need to run as root or adjust ptrace_scope.\n");
-  } else if (strcmp(arg, "detach") == 0) {
-    printf("detach <pid>\n");
-    printf("  Detach from the process with the given PID.\n");
-    printf("  The process must be currently attached.\n");
-  } else if (strcmp(arg, "cont") == 0) {
-    printf("cont\n");
-    printf("  Continue/resume the attached process.\n");
-    printf("  The process must be stopped (status 'T' or 't').\n");
-  } else if (strcmp(arg, "exit") == 0) {
-    printf("exit\n");
-    printf("  Detach from the attached process and exit the debugger.\n");
-  } else if (strcmp(arg, "help") == 0) {
-    printf("help [command]\n");
-    printf("  Show help message. If a command is specified, show detailed help "
-           "for that command.\n");
-  } else if (strcmp(arg, "register") == 0) {
-    printf("register [read <reg>|write <reg> <value>]\n");
-    printf("  Interact with the process's registers.\n\n");
-    printf("  register read\n");
-    printf("    Show all registers and their values.\n\n");
-    printf("  register read <reg_name>\n");
-    printf(
-        "    Show the value of a specific register (e.g., rax, rbx, rip).\n\n");
-    printf("  register write <reg_name> <value>\n");
-    printf("    Write a new value to a specific register.\n");
-  } else if (strcmp(arg, "memory") == 0) {
-    printf("memory [read|write] [args...]\n");
-    printf("  Interact with the process's memory.\n\n");
-    printf("  memory read <address> <size>\n");
-    printf("    Read <size> bytes from <address> and display as hex dump.\n\n");
-    printf("  memory write <address> <value>\n");
-    printf("    Write a new value to a specific address. The value can be a\n");
-    printf("    decimal or hexadecimal (e.g., 0xdeadbeef) number.\n");
-  } else {
-    printf("Unknown command: %s\n", arg);
-    printf("Use 'help' to see available commands.\n");
-  }
-  return 0;
+void print_help(char *arg) {
+  printf("Available commands:\n");
+  printf(
+      "  launch <bin> [args...] : Launch a binary with optional arguments\n");
+  printf("  syscall start <id> <persistent> : Start tracking a syscall (id: "
+         "number, persistent: 0 or 1)\n");
+  printf("  syscall stop : Stop tracking syscalls\n");
+  printf(
+      "  memory read <addr> <size> : Read <size> bytes from address <addr>\n");
+  printf("  memory write <addr> <size> <data> : Write <data> (<size> bytes) to "
+         "address <addr>\n");
+  printf("  register read <reg> : Read the value of register <reg>\n");
+  printf("  register write <reg> <value> : Write <value> to register <reg>\n");
+  printf("  attach <pid> : Attach to a process\n");
+  printf("  detach : Detach from the process\n");
+  printf("  resume : Resume execution\n");
+  printf("  exit : Exit the program\n");
+  printf("  help : Display this help\n");
 }
 
 void print_mem_hex(const void *data, size_t size) {
@@ -137,158 +101,191 @@ void print_mem_hex(const void *data, size_t size) {
 }
 
 int parse_cmd(char *buffer, Process *proc) {
+  char *cmd = strtok(buffer, " \t\n");
+  if (!cmd)
+    return SUCCESS;
 
-  buffer[strcspn(buffer, "\n")] = '\0';
-  if (strlen(buffer) == 0) {
-    return 1;
-  }
-  char *cmd = strtok(buffer, " ");
-  char *arg = strtok(NULL, " ");
-  char *arg2 = strtok(NULL, " ");
-  char *arg3 = strtok(NULL, " ");
-
-  if (!cmd) {
-    return -1;
-  }
-  if (strcmp(cmd, "help") == 0) {
-    print_help(arg);
-  } else if (strcmp(cmd, "exit") == 0) {
-    detach(proc);
-    exit_p(proc);
-    return 0;
-  } else if (strcmp(cmd, "attach") == 0) {
-    if (!arg) {
-      printf("Usage: attach <pid>\n");
-      return 1;
+  if (strcmp(cmd, "launch") == 0) {
+    char *bin = strtok(NULL, " \t\n");
+    if (!bin) {
+      printf("Error: Specify a binary for launch\n");
+      return SUCCESS;
     }
-    int pid = atoi(arg);
-    int result = attach(pid, proc);
-    if (result != SUCCESS) {
-      printf("Error: Failed to attach to process %d\n", pid);
-      if (result == ERR_PTRACE_A) {
-        printf("Check permissions: you may need to run as root or adjust "
-               "ptrace_scope\n");
+    char *argv[256];
+    argv[0] = bin;
+    int argc = 1;
+    char *arg;
+    while ((arg = strtok(NULL, " \t\n")) && argc < 255) {
+      argv[argc++] = arg;
+    }
+    argv[argc] = NULL;
+    launch(bin, (char *const *)argv, proc);
+    return SUCCESS;
+  } else if (strcmp(cmd, "syscall") == 0) {
+    char *subcmd = strtok(NULL, " \t\n");
+    if (!subcmd) {
+      printf("Error: Specify start or stop for syscall\n");
+      return SUCCESS;
+    }
+    if (strcmp(subcmd, "start") == 0) {
+      char *id_str = strtok(NULL, " \t\n");
+      char *persistent_str = strtok(NULL, " \t\n");
+      if (!id_str || !persistent_str) {
+        printf("Error: Specify <id> and <persistent> for syscall start\n");
+        return SUCCESS;
       }
-      return 1;
-    }
-  } else if (strcmp(cmd, "detach") == 0) {
-    if (!arg) {
-      // printf("Usage: detach <pid>\n");
-      detach(proc);
-      return 1;
-    }
-    int pid = atoi(arg);
-    if (proc->pid != pid) {
-      printf("Not attached to process %d.\n", pid);
-      return 1;
-    }
-    detach(proc);
-  } else if (strcmp(cmd, "cont") == 0) {
-    if (proc->pid <= 0) {
-      printf("No process attached.\n");
-      return 1;
-    }
-    int result = resume(proc);
-    if (result != SUCCESS) {
-      printf("Error: Failed to continue process\n");
-      return 1;
-    }
-  } else if (strcmp(cmd, "register") == 0) {
-    if (!arg) {
-      printf("Usage: register [read | read <regID> | write <regID> val ]\n");
-      return 1;
-    }
-    if (strcmp(arg, "read") == 0) {
-      if (!arg2) {
-        register_read(proc, NULL, NULL);
-        print_registers(proc);
-        return 1;
-      } else {
-        unsigned long value = 0;
-        register_read(proc, arg2, &value);
-        printf("%s: 0x%lx\n", arg2, value);
-        return 1;
-      }
-    } else if (strcmp(arg, "write") == 0) {
-      if (!arg2 || !arg3) {
-        printf("Usage: register write <regID> val \n");
-        return 1;
-      } else {
-        unsigned long value = strtoul(arg3, NULL, 0);
-        register_write(proc, arg2, value);
-        register_read(proc, arg2, &value);
-        printf("%s: 0x%lx\n", arg2, value);
-        print_registers(proc);
-        return 1;
-      }
+      int id = atoi(id_str);
+      bool persistent = atoi(persistent_str);
+      syscall_catch_start(proc, id, persistent);
+      return SUCCESS;
+    } else if (strcmp(subcmd, "stop") == 0) {
+      syscall_catch_stop(proc);
+      return SUCCESS;
     } else {
-      print_help("register");
+      printf("Error: Unknown subcommand for syscall\n");
+      return SUCCESS;
     }
   } else if (strcmp(cmd, "memory") == 0) {
-    if (!arg) {
-      print_help("memory");
-      return 1;
+    char *subcmd = strtok(NULL, " \t\n");
+    if (!subcmd) {
+      printf("Error: Specify read or write for memory\n");
+      return SUCCESS;
     }
-    if (strcmp(arg, "read") == 0) {
-      if (!arg2 || !arg3) {
-        printf("Usage: memory read <address> <size>\n");
-        return 1;
+    if (strcmp(subcmd, "read") == 0) {
+      char *addr_str = strtok(NULL, " \t\n");
+      char *size_str = strtok(NULL, " \t\n");
+      if (!addr_str || !size_str) {
+        printf("Error: Specify <addr> and <size> for memory read\n");
+        return SUCCESS;
       }
-      unsigned long address = strtoul(arg2, NULL, 0);
-      size_t size = strtoul(arg3, NULL, 0);
-      char *buffer = malloc(size);
-      if (!buffer)
-        return 1;
-      if (memory_read(proc, address, size, buffer) == SUCCESS) {
-        print_mem_hex(buffer, size);
+      unsigned long addr = strtoul(addr_str, NULL, 16);
+      size_t size = strtoul(size_str, NULL, 10);
+      char *data = malloc(size);
+      if (!data) {
+        printf("Error: Memory allocation failed\n");
+        return SUCCESS;
+      }
+      if (memory_read(proc, addr, size, data) == SUCCESS) {
+        printf("Memory at 0x%lx:\n", addr);
+        print_mem_hex(data, size);
       } else {
-        printf("Error: Failed to read memory at address 0x%lx\n", address);
+        printf("Error: Memory read failed\n");
       }
-      free(buffer);
-    } else if (strcmp(arg, "write") == 0) {
-      if (!arg2 || !arg3) {
-        printf("Usage: memory write <address> <value>\n");
-        return 1;
+      free(data);
+      return SUCCESS;
+    } else if (strcmp(subcmd, "write") == 0) {
+      char *addr_str = strtok(NULL, " \t\n");
+      char *size_str = strtok(NULL, " \t\n");
+      char *data_str = strtok(NULL, " \t\n");
+      if (!addr_str || !size_str || !data_str) {
+        printf("Error: Specify <addr>, <size> and <data> for memory write\n");
+        return SUCCESS;
       }
-      unsigned long address = strtoul(arg2, NULL, 0);
-      unsigned long value = strtoul(arg3, NULL, 0);
-      memory_write(proc, address, sizeof(value), &value);
-      printf("Wrote 0x%lx to address 0x%lx\n", value, address);
+      unsigned long addr = strtoul(addr_str, NULL, 16);
+      size_t size = strtoul(size_str, NULL, 10);
+      char *data = malloc(size);
+      if (!data) {
+        printf("Error: Memory allocation failed\n");
+        return SUCCESS;
+      }
+      for (size_t i = 0; i < size && i < strlen(data_str) / 2; i++) {
+        sscanf(data_str + 2 * i, "%2hhx", &data[i]);
+      }
+      if (memory_write(proc, addr, size, data) != SUCCESS) {
+        printf("Error: Memory write failed\n");
+      }
+      free(data);
+      return SUCCESS;
+    } else {
+      printf("Error: Unknown subcommand for memory\n");
+      return SUCCESS;
     }
+  } else if (strcmp(cmd, "register") == 0) {
+    char *subcmd = strtok(NULL, " \t\n");
+    if (!subcmd) {
+      printf("Error: Specify read or write for register\n");
+      return SUCCESS;
+    }
+    if (strcmp(subcmd, "read") == 0) {
+      char *reg_name = strtok(NULL, " \t\n");
+      if (!reg_name) {
+        print_registers(proc);
+        return SUCCESS;
+      }
+      unsigned long value;
+      if (register_read(proc, reg_name, &value) == SUCCESS) {
+        printf("Register %s: 0x%lx\n", reg_name, value);
+      } else {
+        printf("Error: Register read failed\n");
+      }
+      return SUCCESS;
+    } else if (strcmp(subcmd, "write") == 0) {
+      char *reg_name = strtok(NULL, " \t\n");
+      char *value_str = strtok(NULL, " \t\n");
+      if (!reg_name || !value_str) {
+        printf("Error: Specify <reg> and <value> for register write\n");
+        return SUCCESS;
+      }
+      unsigned long value = strtoul(value_str, NULL, 16);
+      if (register_write(proc, reg_name, value) != SUCCESS) {
+        printf("Error: Register write failed\n");
+      }
+      return SUCCESS;
+    } else {
+      printf("Error: Unknown subcommand for register\n");
+      return SUCCESS;
+    }
+  } else if (strcmp(cmd, "attach") == 0) {
+    char *pid_str = strtok(NULL, " \t\n");
+    if (!pid_str) {
+      printf("Error: Specify a PID for attach\n");
+      return SUCCESS;
+    }
+    pid_t pid = atoi(pid_str);
+    if (attach(pid, proc) != SUCCESS) {
+      printf("Error: Attach failed\n");
+    }
+    return SUCCESS;
+  } else if (strcmp(cmd, "detach") == 0) {
+    if (detach(proc) != SUCCESS) {
+      printf("Error: Detach failed\n");
+    }
+    return SUCCESS;
+  } else if (strcmp(cmd, "resume") == 0) {
+    if (resume(proc) != SUCCESS) {
+      printf("Error: Resume failed\n");
+    }
+    return SUCCESS;
+  } else if (strcmp(cmd, "exit") == 0) {
+    exit_p(proc);
+    return SUCCESS_EXIT;
+  } else if (strcmp(cmd, "help") == 0) {
+    print_help(NULL);
+    return SUCCESS;
   } else {
     printf("Unknown command: %s\n", cmd);
+    return SUCCESS;
   }
-  return 1;
+  return SUCCESS;
 }
 
 int main(int argc, char *argv[]) {
-  struct arguments arguments = {.program_path = NULL, .pid = -1};
-
+  struct arguments arguments = {0};
   argp_parse(&argp, argc, argv, 0, 0, &arguments);
+
   Process proc = {0};
-  if (arguments.program_path) {
-    printf("Program: %s\n", arguments.program_path);
-    launch(arguments.program_path, &proc);
+
+  if (arguments.remaining_count > 0) {
+    char *const *argv_launch = (char *const *)arguments.remaining_args;
+    launch(arguments.remaining_args[0], argv_launch, &proc);
     detach(&proc);
     attach(proc.pid, &proc);
-    // attach(arguments.pid, &proc);
   }
-  if (arguments.pid >= 0) {
-    printf("PID: %d\n", arguments.pid);
+
+  if (arguments.pid > 0) {
     attach(arguments.pid, &proc);
   }
-  /*char buffer[256];
-  while (1) {
-    printf("DPA> ");
-    fflush(stdout);
-    if (fgets(buffer, sizeof(buffer), stdin) == NULL) {
-      break;
-    }
 
-    if (!parse_cmd(buffer, &proc)) {
-      break;
-    }
-  }*/
   char *line;
 
   while (1) {
@@ -298,18 +295,18 @@ int main(int argc, char *argv[]) {
       break;
     }
 
-    // Ajouter à l'historique si non vide
     if (*line) {
       add_history(line);
     }
 
-    if (!parse_cmd(line, &proc)) {
+    if (parse_cmd(line, &proc) == SUCCESS_EXIT) {
       free(line);
       break;
     }
 
     free(line);
   }
-
-  return EXIT_SUCCESS;
+  rl_clear_history();
+  free(arguments.remaining_args);
+  return 0;
 }

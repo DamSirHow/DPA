@@ -1,0 +1,15 @@
+TARGET
+main(){
+    uid=getuid()
+    if(uid==0) write(file,"wow!you're root!")
+    key[16]
+    getrandom(key)
+    write_hex(file,key)
+}
+
+TEST
+syscall_catch_start(setuid, not persistent)
+                                    |-> test
+hook(___,0)
+start(set_entropry)
+hook(____)

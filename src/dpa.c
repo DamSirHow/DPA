@@ -1,4 +1,5 @@
 #include "dpa.h"
+#include <stdio.h>
 
 // TODO
 // Test with watch2 launch
@@ -26,6 +27,7 @@ char get_process_state(pid_t pid) {
 
 int wait_status(Process *proc) {
   int status;
+  printf("wait status called\n");
 
   pid_t result = waitpid(proc->pid, &status, 0); //| WNOHANG);
 
@@ -34,19 +36,25 @@ int wait_status(Process *proc) {
   }
 
   if (WIFSTOPPED(status)) {
-    proc->status = STOPPED; // Ton enum
+    proc->status = STOPPED;
+    printf("im here\n");
     if (ptrace(PTRACE_GETREGS, proc->pid, NULL, &proc->regs) == -1) {
+
       return ERR_PTRACE;
     }
+    if (proc->syscall && WSTOPSIG(status) == (SIGTRAP | 0x80)) {
+      proc->status = SYSCALLED;
+    }
   } else if (WIFEXITED(status) || WIFSIGNALED(status)) {
-    proc->status = TERMINATED; // Ton enum
+    proc->status = TERMINATED;
+    syscall_catch_stop(proc);
   } else {
-    proc->status = RUNNING; // Ton enum
+    proc->status = RUNNING;
   }
 
   return SUCCESS;
 }
-int launch(const char *path_to_software, Process *proc) {
+int launch(const char *path_to_software, char *const argv[], Process *proc) {
   if (!path_to_software || !proc)
     return ERR_FAIL;
 
@@ -56,8 +64,9 @@ int launch(const char *path_to_software, Process *proc) {
 
   if (pid == 0) {
     ptrace(PTRACE_TRACEME, 0, NULL, NULL);
-    char *const argv[] = {(char *)path_to_software, NULL};
-    execv(path_to_software, argv);
+    char *const default_argv[] = {(char *)path_to_software, NULL};
+    char *const *exec_argv = argv ? argv : default_argv;
+    execv(path_to_software, exec_argv);
     return ERR_FAIL;
   }
 
@@ -70,11 +79,6 @@ int launch(const char *path_to_software, Process *proc) {
       return res;
     }
 
-    /*if (proc->status == STOPPED) {
-      ptrace(PTRACE_SETOPTIONS, proc->pid, 0, PTRACE_O_EXITKILL);
-      return SUCCESS;
-    }*/
-
     return SUCCESS;
   }
 }
@@ -83,7 +87,7 @@ int attach(const pid_t pid, Process *proc) {
   if (pid <= 0 || !proc)
     return ERR_FAIL;
   if (kill(pid, 0) == -1)
-    return ERR_FAIL; // Le PID existe-t-il ?
+    return ERR_FAIL;
 
   proc->pid = pid;
   proc->kill_on_exit = false;
@@ -112,7 +116,8 @@ int resume(struct Process *proc) {
     return ERR_PTRACE_C;
   }
 
-  wait_status(proc);
+  // wait_status(proc);
+  proc->status = RUNNING;
   return SUCCESS;
 }
 int exit_p(Process *proc) {
@@ -141,12 +146,15 @@ int detach(Process *proc) {
   return SUCCESS;
 }
 
-int register_read(Process *proc, const char *reg_name, unsigned long *reg_value) {
+int register_read(Process *proc, const char *reg_name,
+                  unsigned long *reg_value) {
   if (proc->status != STOPPED) {
     return ERR_STATUS;
   }
   if (reg_name != NULL) {
-    get_reg(&proc->regs, reg_from_name(reg_name), reg_value);
+    if (get_reg(&proc->regs, reg_from_name(reg_name), reg_value) != SUCCESS) {
+      return ERR_UNKNOWN_REG;
+    };
   }
   return SUCCESS;
 }
@@ -413,8 +421,8 @@ int register_write(Process *proc, const char *reg_name, unsigned long new_val) {
   return SUCCESS;
 }
 
-int memory_read(Process *proc, unsigned long address,
-                size_t size,void* buffer) {
+int memory_read(Process *proc, unsigned long address, size_t size,
+                void *buffer) {
   if (proc->status != STOPPED) {
     return ERR_STATUS;
   }
@@ -441,8 +449,8 @@ int memory_read(Process *proc, unsigned long address,
   return SUCCESS;
 }
 
-int memory_write(Process *proc, unsigned long address, 
-                 size_t size,void *buffer) {
+int memory_write(Process *proc, unsigned long address, size_t size,
+                 void *buffer) {
   if (proc->status != STOPPED) {
     return ERR_STATUS;
   }
@@ -466,5 +474,93 @@ int memory_write(Process *proc, unsigned long address,
   }
 
   close(fd);
+  return SUCCESS;
+}
+
+int syscall_catch_start(Process *proc, int syscall_ID, bool persistent) {
+  Syscall_t *new_syscall = (Syscall_t *)malloc(sizeof(Syscall_t));
+  if (!new_syscall) {
+    return ERR_FAIL;
+  }
+  new_syscall->syscall_ID = syscall_ID;
+  new_syscall->persistent = persistent;
+  proc->syscall = new_syscall;
+
+  return SUCCESS;
+}
+int syscall_hook(Process *proc, hookType type, unsigned long new_value) {
+  if (proc->status != STOPPED) {
+    return ERR_STATUS_HOOK;
+  }
+  if (!proc->syscall) {
+    return ERR_FAIL;
+  }
+
+  if (ptrace(PTRACE_SETOPTIONS, proc->pid, 0, PTRACE_O_TRACESYSGOOD) == -1) {
+    return ERR_PTRACE;
+  }
+
+  do {
+    if (ptrace(PTRACE_SYSCALL, proc->pid, 0, 0) == -1) {
+      return ERR_PTRACE;
+    }
+    if (wait_status(proc) != SUCCESS) {
+      return ERR_WAIT;
+    }
+
+    unsigned long syscall_id = proc->regs.orig_rax;
+
+    if (syscall_id == (unsigned long long)proc->syscall->syscall_ID) {
+      switch (type) {
+      case PARAM_OUT_1:
+        memory_write(proc, proc->regs.rdi, sizeof(new_value), &new_value);
+        break;
+      case PARAM_OUT_2:
+        memory_write(proc, proc->regs.rsi, sizeof(new_value), &new_value);
+        break;
+      case PARAM_OUT_3:
+        memory_write(proc, proc->regs.rdx, sizeof(new_value), &new_value);
+        break;
+      case PARAM_OUT_4:
+        memory_write(proc, proc->regs.r10, sizeof(new_value), &new_value);
+        break;
+      case PARAM_OUT_5:
+        memory_write(proc, proc->regs.r8, sizeof(new_value), &new_value);
+        break;
+      case PARAM_OUT_6:
+        memory_write(proc, proc->regs.r9, sizeof(new_value), &new_value);
+        break;
+      case NOTHING:
+        break;
+      default:
+        return ERR_TYPE;
+      }
+    }
+
+    if (ptrace(PTRACE_SYSCALL, proc->pid, 0, 0) == -1) {
+      return ERR_PTRACE;
+    }
+    if (wait_status(proc) != SUCCESS) {
+      printf("proc status %d\n", proc->status);
+      return ERR_WAIT;
+    }
+
+    if (syscall_id == (unsigned long long)proc->syscall->syscall_ID &&
+        type == RET_VALUE) {
+      return memory_write(proc, proc->regs.rax, sizeof(new_value), &new_value);
+    }
+
+    if (!proc->syscall->persistent) {
+      break;
+    }
+  } while (proc->syscall->persistent);
+
+  return SUCCESS;
+}
+
+int syscall_catch_stop(Process *proc) {
+  if (proc->syscall) {
+    proc->syscall->persistent = false;
+  }
   return SUCCESS;
 }

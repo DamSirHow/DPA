@@ -2,12 +2,13 @@
 #include <cstdio>
 #define CATCH_CONFIG_MAIN
 #include <catch2/catch_all.hpp>
-#include "../include/dpa.h"
+#include "dpa.h"
 
 TEST_CASE( "Tests for launch" ) {
     Process proc1;
     printf("Launching helloworld...\n");
-    REQUIRE(launch("../bin/helloworld",&proc1)==SUCCESS);
+    char *const argv[] = {"ok", NULL};
+    REQUIRE(launch("../bin/helloworld", argv, &proc1) == SUCCESS); 
     printf("Launched process PID %d\n", proc1.pid);
     char state_proc = get_process_state(proc1.pid);
     REQUIRE(state_proc=='t');
@@ -17,7 +18,7 @@ TEST_CASE( "Tests for launch" ) {
 
 TEST_CASE( "Tests for launch and attach" ) {
     Process proc2;
-    REQUIRE(launch("../bin/counter",&proc2)==SUCCESS);
+    REQUIRE(launch("../bin/counter", NULL, &proc2) == SUCCESS);  
     char state_proc2 = get_process_state(proc2.pid);
     REQUIRE(state_proc2=='t');
     REQUIRE(proc2.pid > 0);

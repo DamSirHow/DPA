@@ -37,8 +37,6 @@ main_exe = executable(
   install_rpath: lib_dir_abs
 )
 
-
-
 helloworld_exe = executable(
   'helloworld',
   'test/targets/helloworld.c',
@@ -54,6 +52,32 @@ counter_exe = executable(
   install: true,
   install_dir: join_paths(meson.project_source_root(), 'bin')
 )
+
+registers_exe = executable(
+  'registers',
+  'test/targets/registers.c',
+  include_directories: inc,
+  install: true,
+  install_dir: join_paths(meson.project_source_root(), 'bin')
+)
+
+
+memory_exe = executable(
+  'memory_target',
+  'test/targets/memory_target.c',
+  include_directories: inc,
+  install: true,
+  install_dir: join_paths(meson.project_source_root(), 'bin')
+)
+
+syscall_target_exe = executable(
+  'syscall_target',
+  'test/targets/syscall_target.c',
+  include_directories: inc,
+  install: true,
+  install_dir: join_paths(meson.project_source_root(), 'bin')
+)
+
 
 # Tests Catch2
 catch2_dep = dependency('catch2', required: false)
@@ -104,10 +128,25 @@ test_memory_exe = executable(
 
 test('memory tests', test_memory_exe)
 
+test_syscall_passwd_exe = executable(
+  'test_syscall_passwd',
+  'test/test_syscall_passwd.cpp',
+  link_with: dpa_lib,
+  include_directories: inc,
+  dependencies: [catch2_dep, catch2_main_dep],
+  install: true,
+  install_dir: join_paths(meson.project_source_root(), 'bin'),
+
+  build_rpath: lib_dir_abs,
+  install_rpath: lib_dir_abs
+)
+
+test('syscall_passwd tests', test_syscall_passwd_exe)
+
 run_target('caps',
   command : [
     'sh', '-c',
-    # Note : On doit appliquer les droits sur le fichier DANS tools/
+
     'sudo setcap cap_sys_ptrace+ep ' + join_paths(meson.project_source_root(), 'tools/main') + ' && ' +
     'echo "Droits appliqués sur tools/main !"'
   ],
