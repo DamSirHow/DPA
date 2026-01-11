@@ -1,93 +1,218 @@
-# DPA_Damien_Maris
+# DPA - Dynamic Process Analysis Library
+
+A C library for dynamic analysis and instrumentation of Linux processes using ptrace.
+
+## Purpose
+
+DPA provides a simple API for debugging and analyzing running processes on Linux x86-64 systems. It enables process inspection, memory/register manipulation, syscall interception, and runtime code injection without requiring source code modifications.
+
+## Features
+
+- **Process Control**
+  - Launch processes under tracing
+  - Attach to running processes
+  - Resume, stop, and detach from processes
+
+- **Register Operations**
+  - Read and write CPU registers (x86-64)
+  - Support for all general-purpose and special registers
+
+- **Memory Access**
+  - Read and write process memory via `/proc/<pid>/mem`
+  - Efficient byte-level access to target address space
+
+- **Breakpoints**
+  - Set INT3 software breakpoints at any address
+  - Automatic original byte preservation and restoration
+
+- **Syscall Interception**
+  - Catch specific system calls
+  - Modify syscall return values
+  - Manipulate output parameters
+
+- **Function Hooking**
+  - Inject custom code payloads into running processes
+  - Automatic trampoline installation (JMP-based)
+  - Memory allocation and protection via libc (`malloc`, `mprotect`)
+
+- **Disassembly**
+  - Instruction disassembly using Capstone
 
 
+## Build
 
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
+```bash
+meson setup build
+meson compile -C build
+meson install -C build
 ```
-cd existing_repo
-git remote add origin https://gitlab2.istic.univ-rennes1.fr/damaris/dpa_damien_maris.git
-git branch -M main
-git push -uf origin main
+
+## Run Tests
+
+```bash
+meson test -C build 
 ```
 
-## Integrate with your tools
+### Test Suite Overview
 
-- [ ] [Set up project integrations](https://gitlab2.istic.univ-rennes1.fr/damaris/dpa_damien_maris/-/settings/integrations)
+The project uses **Catch2** (C++ testing framework) for automated testing. Each test suite verifies a specific aspect of the DPA library:
 
-## Collaborate with your team
+- **`test_launch.cpp`** - Process launching under ptrace
+  - Verify fork and exec behavior
+  - Check initial process state
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+- **`test_registers.cpp`** - Register read/write operations
+  - Test all x86-64 register types
+  - Verify value persistence across reads/writes
 
-## Test and Deploy
+- **`test_memory.cpp`** - Process memory access
+  - Read memory from target process
+  - Write memory and verify changes
+  - Handle page boundaries
 
-Use the built-in continuous integration in GitLab.
+- **`test_breakpoints.cpp`** - Software breakpoint management
+  - Set INT3 breakpoints
+  - Verify original byte restoration
+  - Multiple breakpoints on same process
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+- **`test_hook.cpp`** - Function hooking and code injection
+  - Allocate RWX memory in target
+  - Install JMP trampoline
+  - Execute injected payload
+  - Clean up and restore original code
 
-***
+- **`test_disassemble.cpp`** - Instruction disassembly
+  - Disassemble x86-64 code using Capstone
+  - Verify correct mnemonic and operand parsing
 
-# Editing this README
+- **`test_syscall_passwd.cpp`** - Syscall interception
+  - Catch specific syscalls
+  - Modify return values and parameters
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Test targets are small C programs in `test/targets/` that serve as subjects for analysis.
 
-## Suggestions for a good README
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
 
-## Name
-Choose a self-explaining name for your project.
+### Directories
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+- **`include/`** - Public API headers
+  - `dpa.h` - Main library header with all function declarations and data structures
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+- **`src/`** - Core library implementation
+  - `dpa.c` - Main library implementation with all debugging/instrumentation functions
+  - `main.c` - Interactive CLI tool using readline for process analysis
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+- **`test/`** - Automated test suite
+  - `test_breakpoints.cpp` - Breakpoint functionality tests
+  - `test_disassemble.cpp` - Capstone disassembly tests
+  - `test_hook.cpp` - Function hooking and code injection tests
+  - `test_launch.cpp` - Process launching tests
+  - `test_memory.cpp` - Memory read/write tests
+  - `test_registers.cpp` - Register operations tests
+  - `test_syscall_passwd.cpp` - Syscall interception tests
+  - `targets/` - Small test programs to analyze
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+- **`build/`** - Compiled binaries and object files (generated by Meson)
+  - `main` - CLI executable
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+- **`subprojects/`** - External dependencies
+  - `Catch2/` - C++ testing framework
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+## Files Overview
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+### Core Implementation
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+- **`src/dpa.c`**
+  - Core debugging/instrumentation logic using ptrace
+  - Process control (launch, attach, detach, resume)
+  - Memory and register access
+  - Breakpoint management
+  - Syscall interception and hooking
+  - Function hooking with trampoline injection
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+- **`src/main.c`**
+  - Interactive CLI tool with readline support
+  - Command-line argument parsing
+  - REPL interface for real-time process manipulation
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+- **`include/dpa.h`** 
+  - Public API with Doxygen documentation
+  - Data structures: Process, Hook, Breakpoint, Syscall_t
+  - Enumerations and error codes
+  - Exported functions for process analysis
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+## Core Functions Reference
 
-## License
-For open source projects, say how it is licensed.
+### Process Management
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+- **`launch(path, argv, proc)`** - Fork and execute a program under ptrace
+- **`attach(pid, proc)`** - Attach to an already-running process
+- **`resume(proc)`** - Continue execution via PTRACE_CONT
+- **`detach(proc)`** - Detach and allow process to run freely
+- **`exit_p(proc)`** - Send SIGTERM to terminate process
+- **`wait_status(proc)`** - Block until process stops, update registers and status
+
+### Memory & Registers
+
+- **`register_read(proc, name, value)`** - Read a register by name (e.g., "rip", "rax")
+- **`register_write(proc, name, value)`** - Modify a register
+- **`memory_read(proc, addr, size, buffer)`** - Read bytes from process memory
+- **`memory_write(proc, addr, size, buffer)`** - Write bytes to process memory
+- **`get_reg(regs, id, value)`** - Extract register value from struct (no ptrace)
+- **`set_reg(regs, id, value)`** - Modify register in struct (no ptrace)
+
+### Address Resolution
+
+- **`get_address(pid, elf_path, function_name)`** - Resolve function address in binary (handles PIE/ASLR)
+- **`get_symbol_offset(elf_path, symbol_name)`** - Extract symbol offset from ELF file
+- **`get_base_address(pid, elf_path)`** - Get load base address from /proc/maps
+- **`resolve_libc_function(pid, func_name)`** - Find runtime address of libc function
+
+### Breakpoints
+
+- **`breakpoint_add(proc, address)`** - Set INT3 breakpoint at address
+- **`breakpoint_remove(proc, id)`** - Remove breakpoint and restore original byte
+- **`breakpoint_contains_range(proc, address)`** - Check if breakpoint exists at address
+
+### Syscall Interception
+
+- **`syscall_catch_start(proc, syscall_id, persistent)`** - Begin tracing a syscall
+- **`syscall_hook(proc, type, value)`** - Modify syscall return value or parameters on match
+- **`syscall_catch_stop(proc)`** - Stop syscall tracing
+
+### Function Hooking
+
+- **`hook_add(proc, target_func, hex_bytes)`** - Inject payload via trampoline
+  - Allocates RWX memory in target via malloc
+  - Installs 5-byte JMP instruction at target function
+  - Payload bytes executed when function is called
+
+- **`hook_remove(proc)`** - Remove hook and restore original code
+  - Frees allocated memory via libc free
+  - Restores original 5 bytes
+
+### Disassembly
+
+- **`disassemble(proc, address, size)`** - Disassemble instructions using Capstone
+  - Reads memory from target
+  - Prints instructions with addresses and operands
+
+
+
+After building, use the CLI tool to analyze processes:
+
+```bash
+./tools/main <command> [options]
+```
+
+The CLI provides an interactive interface for:
+- Launching and attaching to processes
+- Reading/writing registers and memory
+- Setting breakpoints and inspecting code
+- Intercepting and modifying syscalls
+- Injecting code and hooking functions
+
+## API Documentation
+
+See [include/dpa.h](include/dpa.h) for complete API documentation with Doxygen-style comments.
+

@@ -2,6 +2,15 @@ bin
 build
 .vscode
 .vscode/*
-.cland-format
+.clang-format
 .cache
 subprojects
+objdump
+meson-logs/
+meson-private/
+meson-info/
+*.o
+*/*.o
+*/*/*.o
+*.so
+*.so.*

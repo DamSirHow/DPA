@@ -5,7 +5,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <stdlib.h>
-
+#include <string.h>
 
 #define SYS_getrandom 318
 #define SYS_open 2
@@ -16,29 +16,39 @@ TEST_CASE("Tests for syscall") {
   Process proc;
   REQUIRE(launch("../bin/syscall_target", NULL, &proc) == SUCCESS);
   REQUIRE(proc.pid > 0);
-  REQUIRE(proc.status == STOPPED);
-  printf("launched process with pid: %d\n", proc.pid);
-  printf("rax before any syscall: %llu\n", proc.regs.rax);
+  
   REQUIRE(syscall_catch_start(&proc, SYS_getuid, false) == SUCCESS);
-  printf("set syscall catch for getuid\n");
-  printf("rax before getuid syscall: %llu\n", proc.regs.rax);
-  REQUIRE(syscall_hook(&proc, RET_VALUE, 1020) == SUCCESS);
-  void *buffer = malloc(sizeof(unsigned long long));
-  memory_read(&proc, proc.regs.rax, sizeof(unsigned long long), buffer);
-  printf("value at address %p: %llu\n", (void*)proc.regs.rax, *(unsigned long long*)buffer);
-  free(buffer);
-  printf("rax after hooking getuid syscall: %llu\n", proc.regs.rax);
-  //REQUIRE(resume(&proc) == SUCCESS);  
-  //REQUIRE(wait_status(&proc) == SUCCESS);  
-  printf("rax after resuming process: %llu\n", proc.regs.rax);
+  REQUIRE(syscall_hook(&proc, RET_VALUE, 200) == SUCCESS);
+  
+  unsigned long rax_val = 0;
+  register_read(&proc, "rax", &rax_val);
+  REQUIRE(rax_val == 200);
 
-  printf("status after hook getuid: %d\n", proc.status);
-  REQUIRE(syscall_catch_stop(&proc) == SUCCESS);
-  printf("stopped syscall catch for getuid\n");
+  REQUIRE(syscall_catch_start(&proc, SYS_getrandom, false) == SUCCESS);
+  int hook_ret = syscall_hook(&proc, PARAM_OUT_1, 0);
+  printf("getrandom hook ret=%d\n", hook_ret);
+  REQUIRE(hook_ret == SUCCESS);
+  unsigned long buf = proc.regs.rdi;
+  unsigned long len = proc.regs.rsi;
+  REQUIRE(len > 0);
+  void* tmp = malloc((size_t)len);
+  REQUIRE(tmp != NULL);
+  REQUIRE(memory_read(&proc, buf, (size_t)len, tmp) == SUCCESS);
+  unsigned char* p = (unsigned char*)tmp;
+  for (size_t i = 0; i < (size_t)len; ++i) {
+    REQUIRE(p[i] == 0);
+  }
+  free(tmp);
+
+  REQUIRE(resume(&proc) == SUCCESS);
   int status;
-  printf("process %d exited with status %d\n", proc.pid, status); 
+  REQUIRE(waitpid(proc.pid, &status, 0) != -1);
   REQUIRE(WIFEXITED(status));
-  printf("process exited normally\n");
-  int exit_code = WEXITSTATUS(status);
-  REQUIRE(exit_code == 0);  
+
+  FILE *f = fopen("../syscall_file.txt", "r");
+  REQUIRE(f != NULL);
+  char line[128];
+  REQUIRE(fgets(line, sizeof(line), f) != NULL);
+  REQUIRE(strncmp(line, "wow!you're root!", 16) == 0);
+  fclose(f);
 }

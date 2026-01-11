@@ -71,19 +71,34 @@ void print_help(char *arg) {
   printf("Available commands:\n");
   printf(
       "  launch <bin> [args...] : Launch a binary with optional arguments\n");
-  printf("  syscall start <id> <persistent> : Start tracking a syscall (id: "
-         "number, persistent: 0 or 1)\n");
-  printf("  syscall stop : Stop tracking syscalls\n");
-  printf(
-      "  memory read <addr> <size> : Read <size> bytes from address <addr>\n");
-  printf("  memory write <addr> <size> <data> : Write <data> (<size> bytes) to "
-         "address <addr>\n");
-  printf("  register read <reg> : Read the value of register <reg>\n");
-  printf("  register write <reg> <value> : Write <value> to register <reg>\n");
   printf("  attach <pid> : Attach to a process\n");
   printf("  detach : Detach from the process\n");
   printf("  resume : Resume execution\n");
   printf("  exit : Exit the program\n");
+  printf("\nMemory and Register Operations:\n");
+  printf(
+      "  memory read <addr> <size> : Read <size> bytes from address <addr>\n");
+  printf("  memory write <addr> <size> <data> : Write <data> (<size> bytes) to "
+         "address <addr>\n");
+  printf("  register read [reg] : Read register <reg> (or all if no arg)\n");
+  printf("  register write <reg> <value> : Write <value> to register <reg>\n");
+  printf("\nBreakpoint Operations:\n");
+  printf("  breakpoint add <addr>  : Add a breakpoint at address <addr>\n");
+  printf("  breakpoint remove <id> : Remove a breakpoint by ID\n");
+  printf("  breakpoint list        : List all breakpoints\n");
+  printf("  breakpoint <func_name> : Add breakpoint at function <func_name>\n");
+  printf("\nSyscall Tracking:\n");
+  printf("  syscall start <id> <persistent> : Start tracking a syscall (id: "
+         "number, persistent: 0 or 1)\n");
+  printf("  syscall stop : Stop tracking syscalls\n");
+  printf("  syscall hook <type> <value> : Hook syscall return/parameter (type: 0=RET_VALUE, 1-6=PARAM_OUT_1-6)\n");
+    printf("\nHooking (no-arg functions):\n");
+    printf("  hook add <func_name> <hex_bytes> : Overwrite function prologue with raw bytes (e.g., b801000000c3 for mov eax,1; ret)\n");
+    printf("  hook remove : Restore original bytes if a hook is active\n");
+  printf("\nDisassembly:\n");
+  printf("  disassemble <addr> [size] : Disassemble <size> bytes at address <addr> (default: 64)\n");
+  printf("  disassemble <func_name> [size] : Disassemble function <func_name>\n");
+  printf("\nOther:\n");
   printf("  help : Display this help\n");
 }
 
@@ -256,6 +271,140 @@ int parse_cmd(char *buffer, Process *proc) {
       printf("Error: Resume failed\n");
     }
     return SUCCESS;
+  } else if (strcmp(cmd, "breakpoint") == 0) {
+    char *subcmd = strtok(NULL, " \t\n");
+    if (!subcmd) {
+      printf("Error: Specify add, remove, list or a function name for breakpoint\n");
+      return SUCCESS;
+    }
+    if (strcmp(subcmd, "add") == 0) {
+      char *addr_str = strtok(NULL, " \t\n");
+      if (!addr_str) {
+        printf("Error: Specify <addr> for breakpoint add\n");
+        return SUCCESS;
+      }
+      unsigned long addr = strtoul(addr_str, NULL, 16);
+      int bp_id = breakpoint_add(proc, addr);
+      if (bp_id < 0) {
+        printf("Error: Breakpoint add failed\n");
+      } else {
+        printf("Breakpoint [%d] added at 0x%lx\n", bp_id, addr);
+      }
+      return SUCCESS;
+    } else if (strcmp(subcmd, "remove") == 0) {
+      char *id_str = strtok(NULL, " \t\n");
+      if (!id_str) {
+        printf("Error: Specify <id> for breakpoint remove\n");
+        return SUCCESS;
+      }
+      int bp_id = atoi(id_str);
+      if (breakpoint_remove(proc, bp_id) != SUCCESS) {
+        printf("Error: Breakpoint remove failed (ID not found)\n");
+      } else {
+        printf("Breakpoint [%d] removed\n", bp_id);
+      }
+      return SUCCESS;
+    } else if (strcmp(subcmd, "list") == 0) {
+      if (!proc->breakpoints) {
+        printf("No breakpoints set\n");
+      } else {
+        printf("Breakpoints:\n");
+        Breakpoint *current = proc->breakpoints;
+        while (current) {
+          printf("  [%d] 0x%lx\n", current->id, current->address);
+          current = current->next;
+        }
+      }
+      return SUCCESS;
+    } else {
+      // Assume subcmd is a function name
+      char *func_name = subcmd;
+      char binary_path[256] = "";
+      // Try to find the binary path from the process
+      char cmdline_path[256];
+      snprintf(cmdline_path, sizeof(cmdline_path), "/proc/%d/exe", proc->pid);
+      if (readlink(cmdline_path, binary_path, sizeof(binary_path) - 1) > 0) {
+        unsigned long addr = get_address(proc->pid, binary_path, func_name);
+        if (addr == 0) {
+          printf("Error: Could not resolve function %s\n", func_name);
+          return SUCCESS;
+        }
+        int bp_id = breakpoint_add(proc, addr);
+        if (bp_id < 0) {
+          printf("Error: Breakpoint add failed\n");
+        } else {
+          printf("Breakpoint [%d] added at function %s (0x%lx)\n", bp_id, func_name, addr);
+        }
+      } else {
+        printf("Error: Could not determine binary path\n");
+      }
+      return SUCCESS;
+    }
+  } else if (strcmp(cmd, "disassemble") == 0) {
+    char *arg1 = strtok(NULL, " \t\n");
+    if (!arg1) {
+      printf("Error: Specify <addr> or <func_name> for disassemble\n");
+      return SUCCESS;
+    }
+    char *size_str = strtok(NULL, " \t\n");
+    size_t size = size_str ? strtoul(size_str, NULL, 10) : 64;
+    
+    // Try to parse as hex address first
+    unsigned long addr = strtoul(arg1, NULL, 16);
+    if (addr == 0 && strcmp(arg1, "0") != 0) {
+      // Not a valid hex address, try as function name
+      char binary_path[256] = "";
+      char cmdline_path[256];
+      snprintf(cmdline_path, sizeof(cmdline_path), "/proc/%d/exe", proc->pid);
+      if (readlink(cmdline_path, binary_path, sizeof(binary_path) - 1) > 0) {
+        addr = get_address(proc->pid, binary_path, arg1);
+        if (addr == 0) {
+          printf("Error: Could not resolve function %s\n", arg1);
+          return SUCCESS;
+        }
+        printf("Disassembling function %s at 0x%lx:\n", arg1, addr);
+      } else {
+        printf("Error: Could not determine binary path\n");
+        return SUCCESS;
+      }
+    }
+    
+    if (disassemble(proc, addr, size) != SUCCESS) {
+      printf("Error: Disassemble failed\n");
+    }
+    return SUCCESS;
+  } else if (strcmp(cmd, "hook") == 0) {
+    char *subcmd = strtok(NULL, " \t\n");
+    if (!subcmd) {
+      printf("Error: Specify add or remove for hook\n");
+      return SUCCESS;
+    }
+    if (strcmp(subcmd, "add") == 0) {
+      char *func_name = strtok(NULL, " \t\n");
+      char *hex_bytes = strtok(NULL, " \t\n");
+      if (!func_name || !hex_bytes) {
+        printf("Error: Specify <func_name> and <hex_bytes> for hook add\n");
+        return SUCCESS;
+      }
+      int res = hook_add(proc, func_name, hex_bytes);
+      if (res != SUCCESS) {
+        printf("Error: Hook add failed (%d)\n", res);
+      } else {
+        printf("Hooked %s with %s\n", func_name, hex_bytes);
+      }
+      return SUCCESS;
+    } else if (strcmp(subcmd, "remove") == 0) {
+      int res = hook_remove(proc);
+      if (res != SUCCESS) {
+        printf("Error: Hook remove failed (%d)\n", res);
+      } else {
+        printf("Hook removed\n");
+      }
+      return SUCCESS;
+    } else {
+      printf("Error: Unknown hook subcommand\n");
+      return SUCCESS;
+    }
   } else if (strcmp(cmd, "exit") == 0) {
     exit_p(proc);
     return SUCCESS_EXIT;
@@ -306,7 +455,14 @@ int main(int argc, char *argv[]) {
 
     free(line);
   }
+
+  if (proc.hook) {
+    hook_remove(&proc);
+  }
+
   rl_clear_history();
+  rl_free_line_state();
+  rl_cleanup_after_signal();
   free(arguments.remaining_args);
   return 0;
 }

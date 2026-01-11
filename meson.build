@@ -11,6 +11,7 @@ inc = include_directories('include')
 
 readline_dep = cc.find_library('readline', required: true)
 ncurses_dep = cc.find_library('ncurses', required: true)
+capstone_dep = cc.find_library('capstone', required: true)
 
 
 lib_dir_abs = meson.project_build_root()
@@ -20,6 +21,7 @@ dpa_lib = shared_library(
   'dpa',
   'src/dpa.c',
   include_directories: inc,
+  dependencies: [capstone_dep],
   install: false
 )
 
@@ -73,6 +75,14 @@ memory_exe = executable(
 syscall_target_exe = executable(
   'syscall_target',
   'test/targets/syscall_target.c',
+  include_directories: inc,
+  install: true,
+  install_dir: join_paths(meson.project_source_root(), 'bin')
+)
+
+hook_demo_exe = executable(
+  'hook_demo',
+  'test/targets/hook_demo.c',
   include_directories: inc,
   install: true,
   install_dir: join_paths(meson.project_source_root(), 'bin')
@@ -142,6 +152,51 @@ test_syscall_passwd_exe = executable(
 )
 
 test('syscall_passwd tests', test_syscall_passwd_exe)
+
+test_breakpoints_exe = executable(
+  'test_breakpoints',
+  'test/test_breakpoints.cpp',
+  link_with: dpa_lib,
+  include_directories: inc,
+  dependencies: [catch2_dep, catch2_main_dep],
+  install: true,
+  install_dir: join_paths(meson.project_source_root(), 'bin'),
+
+  build_rpath: lib_dir_abs,
+  install_rpath: lib_dir_abs
+)
+
+test('breakpoint tests', test_breakpoints_exe)
+
+test_disassemble_exe = executable(
+  'test_disassemble',
+  'test/test_disassemble.cpp',
+  link_with: dpa_lib,
+  include_directories: inc,
+  dependencies: [catch2_dep, catch2_main_dep],
+  install: true,
+  install_dir: join_paths(meson.project_source_root(), 'bin'),
+
+  build_rpath: lib_dir_abs,
+  install_rpath: lib_dir_abs
+)
+
+test('disassemble tests', test_disassemble_exe)
+
+test_hook_exe = executable(
+  'test_hook',
+  'test/test_hook.cpp',
+  link_with: dpa_lib,
+  include_directories: inc,
+  dependencies: [catch2_dep, catch2_main_dep],
+  install: true,
+  install_dir: join_paths(meson.project_source_root(), 'bin'),
+
+  build_rpath: lib_dir_abs,
+  install_rpath: lib_dir_abs
+)
+
+test('hook tests', test_hook_exe)
 
 run_target('caps',
   command : [
