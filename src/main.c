@@ -69,37 +69,42 @@ void print_registers(Process *proc) {
 
 void print_help(char *arg) {
   printf("Available commands:\n");
-  printf(
-      "  launch <bin> [args...] : Launch a binary with optional arguments\n");
-  printf("  attach <pid> : Attach to a process\n");
-  printf("  detach : Detach from the process\n");
-  printf("  resume : Resume execution\n");
-  printf("  exit : Exit the program\n");
-  printf("\nMemory and Register Operations:\n");
-  printf(
-      "  memory read <addr> <size> : Read <size> bytes from address <addr>\n");
-  printf("  memory write <addr> <size> <data> : Write <data> (<size> bytes) to "
-         "address <addr>\n");
-  printf("  register read [reg] : Read register <reg> (or all if no arg)\n");
-  printf("  register write <reg> <value> : Write <value> to register <reg>\n");
+  printf("\nProcess Control:\n");
+  printf("  launch <bin> [args...]              : Launch a binary with optional arguments\n");
+  printf("  attach <pid>                        : Attach to a running process\n");
+  printf("  detach                              : Detach from the process\n");
+  printf("  resume                              : Resume execution\n");
+  printf("  exit                                : Exit the program\n");
+  
+  printf("\nMemory Operations:\n");
+  printf("  memory read <addr> <size>           : Read <size> bytes from address\n");
+  printf("  memory write <addr> <size> <data>   : Write hex data to address\n");
+  
+  printf("\nRegister Operations:\n");
+  printf("  register read [reg]                 : Read register or all registers\n");
+  printf("  register write <reg> <value>        : Write value to register\n");
+  
   printf("\nBreakpoint Operations:\n");
-  printf("  breakpoint add <addr>  : Add a breakpoint at address <addr>\n");
-  printf("  breakpoint remove <id> : Remove a breakpoint by ID\n");
-  printf("  breakpoint list        : List all breakpoints\n");
-  printf("  breakpoint <func_name> : Add breakpoint at function <func_name>\n");
+  printf("  breakpoint add <addr>               : Add breakpoint at address\n");
+  printf("  breakpoint remove <id>              : Remove breakpoint by ID\n");
+  printf("  breakpoint list                     : List all breakpoints\n");
+  printf("  breakpoint <func_name>              : Add breakpoint at function\n");
+  
   printf("\nSyscall Tracking:\n");
-  printf("  syscall start <id> <persistent> : Start tracking a syscall (id: "
-         "number, persistent: 0 or 1)\n");
-  printf("  syscall stop : Stop tracking syscalls\n");
-  printf("  syscall hook <type> <value> : Hook syscall return/parameter (type: 0=RET_VALUE, 1-6=PARAM_OUT_1-6)\n");
-    printf("\nHooking (no-arg functions):\n");
-    printf("  hook add <func_name> <hex_bytes> : Overwrite function prologue with raw bytes (e.g., b801000000c3 for mov eax,1; ret)\n");
-    printf("  hook remove : Restore original bytes if a hook is active\n");
+  printf("  syscall start <id> <persistent>     : Start tracking syscall (persistent: 0/1)\n");
+  printf("  syscall stop                        : Stop tracking syscalls\n");
+  printf("  syscall hook <type> <value>         : Hook syscall (type: 0=RET, 1-6=PARAM_OUT)\n");
+  
+  printf("\nFunction Hooking:\n");
+  printf("  hook add <func_name> <hex_bytes>    : Inject code at function (e.g., b801000000c3)\n");
+  printf("  hook remove                         : Remove active hook\n");
+  
   printf("\nDisassembly:\n");
-  printf("  disassemble <addr> [size] : Disassemble <size> bytes at address <addr> (default: 64)\n");
-  printf("  disassemble <func_name> [size] : Disassemble function <func_name>\n");
+  printf("  disassemble <addr> [size]           : Disassemble at address (default: 64 bytes)\n");
+  printf("  disassemble <func_name> [size]      : Disassemble function\n");
+  
   printf("\nOther:\n");
-  printf("  help : Display this help\n");
+  printf("  help                                : Display this help\n");
 }
 
 void print_mem_hex(const void *data, size_t size) {
